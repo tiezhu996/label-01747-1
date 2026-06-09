@@ -2,6 +2,7 @@
 package com.scenic.ticket.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.scenic.ticket.enums.OrderStatus;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -29,7 +30,7 @@ public class TicketOrder {
 
     private BigDecimal actualAmount;
 
-    private String status;
+    private OrderStatus status;
 
     private String visitorName;
 

@@ -6,6 +6,7 @@ import com.scenic.ticket.common.PageResult;
 import com.scenic.ticket.common.Result;
 import com.scenic.ticket.dto.OrderCreateDTO;
 import com.scenic.ticket.entity.TicketOrder;
+import com.scenic.ticket.enums.OrderStatus;
 import com.scenic.ticket.service.TicketOrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -15,9 +16,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 
-/**
- * 订单管理控制器
- */
 @RestController
 @RequestMapping("/api/orders")
 @RequiredArgsConstructor
@@ -29,7 +27,7 @@ public class TicketOrderController {
     public Result<PageResult<TicketOrder>> list(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size,
-            @RequestParam(required = false) String status,
+            @RequestParam(required = false) OrderStatus status,
             @RequestParam(required = false) String orderNo,
             @RequestParam(required = false) String visitorName,
             @RequestParam(required = false) Long scenicSpotId,
