@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.scenic.ticket.common.BusinessException;
+import com.scenic.ticket.common.CheckInStatus;
 import com.scenic.ticket.dto.CheckInDTO;
 import com.scenic.ticket.entity.CheckInRecord;
 import com.scenic.ticket.entity.ScenicSpot;
@@ -34,6 +35,7 @@ public class CheckInService {
     private final TicketOrderMapper orderMapper;
     private final ScenicSpotMapper scenicSpotMapper;
     private final OperationLogService logService;
+    private final OrderStateManager orderStateManager;
 
     /**
      * 检票入园
@@ -47,9 +49,7 @@ public class CheckInService {
         }
 
         // 验证订单状态
-        if (!"PAID".equals(order.getStatus())) {
-            throw new BusinessException("订单未支付或已使用，当前状态: " + order.getStatus());
-        }
+        orderStateManager.validateCheckinable(order);
 
         // 验证游览日期
         if (!order.getVisitDate().equals(LocalDate.now())) {
@@ -60,7 +60,7 @@ public class CheckInService {
         Long existCount = checkInRecordMapper.selectCount(
                 new LambdaQueryWrapper<CheckInRecord>()
                         .eq(CheckInRecord::getOrderNo, dto.getOrderNo())
-                        .eq(CheckInRecord::getStatus, "CHECKED_IN")
+                        .eq(CheckInRecord::getStatus, CheckInStatus.CHECKED_IN.getCode())
         );
         if (existCount > 0) {
             throw new BusinessException("该订单已检票入园");
@@ -79,14 +79,14 @@ public class CheckInService {
         record.setScenicSpotId(order.getScenicSpotId());
         record.setVisitorName(order.getVisitorName());
         record.setCheckInTime(LocalDateTime.now());
-        record.setStatus("CHECKED_IN");
+        record.setStatus(CheckInStatus.CHECKED_IN.getCode());
         record.setOperatorId(operatorId);
         record.setGateNo(dto.getGateNo());
 
         checkInRecordMapper.insert(record);
 
         // 更新订单状态为已使用
-        order.setStatus("USED");
+        orderStateManager.transitionToUsed(order);
         orderMapper.updateById(order);
 
         // 更新景区在园人数
@@ -108,11 +108,11 @@ public class CheckInService {
         if (record == null) {
             throw new BusinessException("检票记录不存在");
         }
-        if (!"CHECKED_IN".equals(record.getStatus())) {
+        if (!CheckInStatus.fromCode(record.getStatus()).isCheckedIn()) {
             throw new BusinessException("该游客已出园");
         }
 
-        record.setStatus("CHECKED_OUT");
+        record.setStatus(CheckInStatus.CHECKED_OUT.getCode());
         record.setCheckOutTime(LocalDateTime.now());
         checkInRecordMapper.updateById(record);
 

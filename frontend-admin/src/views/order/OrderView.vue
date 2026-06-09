@@ -17,7 +17,7 @@
             @change="loadData"
           >
             <el-option
-              v-for="(label, key) in statusMap"
+              v-for="(label, key) in OrderStatusLabel"
               :key="key"
               :label="label"
               :value="key"
@@ -79,29 +79,29 @@
         <el-table-column prop="totalAmount" label="总金额" width="90" align="right" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="statusTagMap[row.status]" effect="light">
-              {{ statusMap[row.status] || row.status }}
+            <el-tag :type="OrderStatusTagType[row.status as OrderStatus]" effect="light">
+              {{ OrderStatusLabel[row.status as OrderStatus] || row.status }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createTime" label="创建时间" width="170" />
+        <el-table-column prop="createdAt" label="创建时间" width="170" />
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" link @click="openDetailDialog(row)">详情</el-button>
             <el-button
-              v-if="row.status === 'PENDING'"
+              v-if="row.status === OrderStatus.PENDING"
               type="success"
               link
               @click="handlePay(row)"
             >支付</el-button>
             <el-button
-              v-if="row.status === 'PENDING'"
+              v-if="row.status === OrderStatus.PENDING"
               type="warning"
               link
               @click="handleCancel(row)"
             >取消</el-button>
             <el-button
-              v-if="row.status === 'PAID'"
+              v-if="row.status === OrderStatus.PAID"
               type="danger"
               link
               @click="handleRefund(row)"
@@ -218,8 +218,8 @@
         <el-descriptions :column="2" border>
           <el-descriptions-item label="订单号">{{ orderDetail.orderNo }}</el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="statusTagMap[orderDetail.status]">
-              {{ statusMap[orderDetail.status] }}
+            <el-tag :type="OrderStatusTagType[orderDetail.status as OrderStatus]">
+              {{ OrderStatusLabel[orderDetail.status as OrderStatus] }}
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="景区名称">{{ orderDetail.scenicSpotName }}</el-descriptions-item>
@@ -228,15 +228,15 @@
           <el-descriptions-item label="游客手机">{{ orderDetail.visitorPhone }}</el-descriptions-item>
           <el-descriptions-item label="身份证号" :span="2">{{ orderDetail.visitorIdCard || '-' }}</el-descriptions-item>
           <el-descriptions-item label="游览日期">{{ orderDetail.visitDate }}</el-descriptions-item>
-          <el-descriptions-item label="创建时间">{{ orderDetail.createTime }}</el-descriptions-item>
+          <el-descriptions-item label="创建时间">{{ orderDetail.createdAt }}</el-descriptions-item>
           <el-descriptions-item label="备注" :span="2">{{ orderDetail.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
         <h4 style="margin-top: 16px">订单明细</h4>
         <el-table :data="orderDetail.items || []" size="small" border>
-          <el-table-column prop="ticketTypeName" label="票种" />
+          <el-table-column prop="ticketName" label="票种" />
           <el-table-column prop="quantity" label="数量" width="80" align="right" />
           <el-table-column prop="price" label="单价" width="90" align="right" />
-          <el-table-column prop="amount" label="小计" width="90" align="right" />
+          <el-table-column prop="subtotal" label="小计" width="90" align="right" />
         </el-table>
       </div>
     </el-dialog>
@@ -257,43 +257,38 @@ import {
 } from '@/api/order'
 import { getActiveSpots } from '@/api/scenic'
 import { getActiveTicketTypes } from '@/api/ticket'
-
-const statusMap: Record<string, string> = {
-  PENDING: '待支付',
-  PAID: '已支付',
-  CANCELLED: '已取消',
-  REFUNDED: '已退款',
-  USED: '已使用'
-}
-
-const statusTagMap: Record<string, string> = {
-  PENDING: 'warning',
-  PAID: 'success',
-  CANCELLED: 'info',
-  REFUNDED: 'danger',
-  USED: 'primary'
-}
+import {
+  OrderStatus,
+  OrderStatusLabel,
+  OrderStatusTagType
+} from '@/types/common'
+import type {
+  TicketOrder,
+  OrderCreateDTO,
+  OrderQueryParams,
+  OrderItemCreateDTO
+} from '@/types/order'
 
 const loading = ref(false)
 const sellLoading = ref(false)
-const tableData = ref<any[]>([])
+const tableData = ref<TicketOrder[]>([])
 const total = ref(0)
 const spotList = ref<any[]>([])
 const ticketTypesForSell = ref<any[]>([])
-const orderDetail = ref<any>(null)
+const orderDetail = ref<TicketOrder | null>(null)
 const sellDialogVisible = ref(false)
 const detailDialogVisible = ref(false)
 const sellStep = ref(0)
 const sellFormRef = ref<FormInstance>()
 
-const query = reactive({
+const query = reactive<OrderQueryParams & { dateRange: string[] }>({
   page: 1,
   size: 10,
   orderNo: '',
   visitorName: '',
   status: '',
-  scenicSpotId: undefined as number | undefined,
-  dateRange: [] as string[]
+  scenicSpotId: undefined,
+  dateRange: []
 })
 
 const sellForm = reactive({

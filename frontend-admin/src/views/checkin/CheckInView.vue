@@ -68,8 +68,12 @@
             style="width: 120px"
             @change="loadData"
           >
-            <el-option label="在园" value="CHECKED_IN" />
-            <el-option label="已出园" value="CHECKED_OUT" />
+            <el-option
+              v-for="(label, key) in CheckInStatusLabel"
+              :key="key"
+              :label="label"
+              :value="key"
+            />
           </el-select>
           <el-date-picker
             v-model="query.date"
@@ -92,8 +96,8 @@
         <el-table-column prop="checkOutTime" label="出园时间" width="170" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'CHECKED_IN' ? 'success' : 'info'" effect="light">
-              {{ row.status === 'CHECKED_IN' ? '在园' : '已出园' }}
+            <el-tag :type="CheckInStatusTagType[row.status as CheckInStatus]" effect="light">
+              {{ CheckInStatusLabel[row.status as CheckInStatus] }}
             </el-tag>
           </template>
         </el-table-column>
@@ -101,7 +105,7 @@
         <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status === 'CHECKED_IN'"
+              v-if="row.status === CheckInStatus.CHECKED_IN"
               type="primary"
               link
               @click="handleCheckOut(row)"
@@ -137,27 +141,38 @@ import {
   getTodayCheckInStats
 } from '@/api/checkin'
 import { getActiveSpots } from '@/api/scenic'
+import {
+  CheckInStatus,
+  CheckInStatusLabel,
+  CheckInStatusTagType
+} from '@/types/common'
+import type {
+  CheckInRecord,
+  CheckInDTO,
+  CheckInQueryParams,
+  CheckInStatistics
+} from '@/types/checkin'
 
 const loading = ref(false)
 const checkInLoading = ref(false)
-const tableData = ref<any[]>([])
+const tableData = ref<CheckInRecord[]>([])
 const total = ref(0)
 const spotList = ref<any[]>([])
-const stats = reactive({
+const stats = reactive<CheckInStatistics>({
   totalCheckIn: 0,
   inPark: 0,
   checkedOut: 0
 })
 
-const checkInForm = reactive({
+const checkInForm = reactive<CheckInDTO>({
   orderNo: '',
   gateNo: ''
 })
 
-const query = reactive({
+const query = reactive<CheckInQueryParams>({
   page: 1,
   size: 10,
-  scenicSpotId: undefined as number | undefined,
+  scenicSpotId: undefined,
   status: '',
   date: ''
 })
