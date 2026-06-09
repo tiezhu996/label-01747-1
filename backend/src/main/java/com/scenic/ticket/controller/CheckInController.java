@@ -6,6 +6,7 @@ import com.scenic.ticket.common.PageResult;
 import com.scenic.ticket.common.Result;
 import com.scenic.ticket.dto.CheckInDTO;
 import com.scenic.ticket.entity.CheckInRecord;
+import com.scenic.ticket.enums.CheckInStatus;
 import com.scenic.ticket.service.CheckInService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -16,9 +17,6 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.util.Map;
 
-/**
- * 检票管理控制器
- */
 @RestController
 @RequestMapping("/api/check-in")
 @RequiredArgsConstructor
@@ -44,7 +42,7 @@ public class CheckInController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(required = false) Long scenicSpotId,
-            @RequestParam(required = false) String status,
+            @RequestParam(required = false) CheckInStatus status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         IPage<CheckInRecord> result = checkInService.listRecords(page, size, scenicSpotId, status, date);
         return Result.success(PageResult.of(result.getRecords(), result.getTotal(), result.getCurrent(), result.getSize()));

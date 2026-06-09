@@ -2,6 +2,7 @@
 package com.scenic.ticket.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.scenic.ticket.enums.CheckInStatus;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -28,7 +29,7 @@ public class CheckInRecord {
 
     private LocalDateTime checkOutTime;
 
-    private String status;
+    private CheckInStatus status;
 
     private Long operatorId;
 
