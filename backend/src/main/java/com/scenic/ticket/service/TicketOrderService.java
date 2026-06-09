@@ -1,10 +1,12 @@
-// -*- coding: utf-8 -*-
 package com.scenic.ticket.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.scenic.ticket.common.BusinessException;
+import com.scenic.ticket.common.CheckInStatus;
+import com.scenic.ticket.common.OrderStatus;
+import com.scenic.ticket.common.OrderStatusMachine;
 import com.scenic.ticket.dto.OrderCreateDTO;
 import com.scenic.ticket.entity.*;
 import com.scenic.ticket.mapper.*;
@@ -21,9 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * 订单管理服务
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -33,11 +32,9 @@ public class TicketOrderService {
     private final TicketOrderItemMapper orderItemMapper;
     private final TicketTypeMapper ticketTypeMapper;
     private final ScenicSpotMapper scenicSpotMapper;
+    private final CheckInRecordMapper checkInRecordMapper;
     private final OperationLogService logService;
 
-    /**
-     * 分页查询订单
-     */
     public IPage<TicketOrder> listOrders(int page, int size, String status, String orderNo,
                                           String visitorName, Long scenicSpotId,
                                           LocalDate startDate, LocalDate endDate) {
@@ -45,9 +42,6 @@ public class TicketOrderService {
                 status, orderNo, visitorName, scenicSpotId, startDate, endDate);
     }
 
-    /**
-     * 查询订单详情
-     */
     public TicketOrder getOrderDetail(Long id) {
         TicketOrder order = orderMapper.selectOrderDetail(id);
         if (order == null) {
@@ -56,9 +50,6 @@ public class TicketOrderService {
         return order;
     }
 
-    /**
-     * 根据订单号查询
-     */
     public TicketOrder getOrderByNo(String orderNo) {
         TicketOrder order = orderMapper.selectOrderByNo(orderNo);
         if (order == null) {
@@ -67,26 +58,19 @@ public class TicketOrderService {
         return order;
     }
 
-    /**
-     * 创建订单（售票）
-     */
     @Transactional(rollbackFor = Exception.class)
     public TicketOrder createOrder(OrderCreateDTO dto, Long userId) {
-        // 验证景区
         ScenicSpot spot = scenicSpotMapper.selectById(dto.getScenicSpotId());
         if (spot == null || spot.getStatus() == 0) {
             throw new BusinessException("景区不存在或已关闭");
         }
 
-        // 验证游览日期
         if (dto.getVisitDate().isBefore(LocalDate.now())) {
             throw new BusinessException("游览日期不能早于今天");
         }
 
-        // 生成订单号
         String orderNo = generateOrderNo();
 
-        // 计算总金额并验证库存
         BigDecimal totalAmount = BigDecimal.ZERO;
         List<TicketOrderItem> items = new ArrayList<>();
 
@@ -102,7 +86,6 @@ public class TicketOrderService {
                 throw new BusinessException("票种「" + ticketType.getName() + "」库存不足");
             }
 
-            // 检查每日限额
             if (ticketType.getDailyLimit() != null &&
                     ticketType.getSoldToday() + itemDTO.getQuantity() > ticketType.getDailyLimit()) {
                 throw new BusinessException("票种「" + ticketType.getName() + "」今日已达限额");
@@ -119,21 +102,19 @@ public class TicketOrderService {
             item.setSubtotal(subtotal);
             items.add(item);
 
-            // 扣减库存
             int affected = ticketTypeMapper.deductStock(ticketType.getId(), itemDTO.getQuantity());
             if (affected == 0) {
                 throw new BusinessException("票种「" + ticketType.getName() + "」库存不足");
             }
         }
 
-        // 创建订单
         TicketOrder order = new TicketOrder();
         order.setOrderNo(orderNo);
         order.setUserId(userId);
         order.setScenicSpotId(dto.getScenicSpotId());
         order.setTotalAmount(totalAmount);
         order.setActualAmount(totalAmount);
-        order.setStatus("PENDING");
+        order.setStatus(OrderStatus.PENDING.name());
         order.setVisitorName(dto.getVisitorName());
         order.setVisitorPhone(dto.getVisitorPhone());
         order.setVisitorIdCard(dto.getVisitorIdCard());
@@ -142,7 +123,6 @@ public class TicketOrderService {
 
         orderMapper.insert(order);
 
-        // 保存订单明细
         for (TicketOrderItem item : items) {
             item.setOrderId(order.getId());
             orderItemMapper.insert(item);
@@ -155,80 +135,68 @@ public class TicketOrderService {
         return order;
     }
 
-    /**
-     * 订单支付
-     */
     @Transactional(rollbackFor = Exception.class)
     public void payOrder(Long id) {
         TicketOrder order = orderMapper.selectById(id);
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
-        if (!"PENDING".equals(order.getStatus())) {
-            throw new BusinessException("订单状态不允许支付，当前状态: " + order.getStatus());
-        }
 
-        order.setStatus("PAID");
+        OrderStatus currentStatus = OrderStatus.fromValue(order.getStatus());
+        OrderStatusMachine.validatePay(currentStatus);
+
+        order.setStatus(OrderStatus.PAID.name());
         order.setPaidAt(LocalDateTime.now());
         orderMapper.updateById(order);
 
         log.info("订单支付成功: orderNo={}, amount={}", order.getOrderNo(), order.getActualAmount());
     }
 
-    /**
-     * 取消订单
-     */
     @Transactional(rollbackFor = Exception.class)
     public void cancelOrder(Long id) {
         TicketOrder order = orderMapper.selectById(id);
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
-        if (!"PENDING".equals(order.getStatus())) {
-            throw new BusinessException("只能取消待支付的订单");
-        }
 
-        order.setStatus("CANCELLED");
+        OrderStatus currentStatus = OrderStatus.fromValue(order.getStatus());
+        OrderStatusMachine.validateCancel(currentStatus);
+
+        order.setStatus(OrderStatus.CANCELLED.name());
         order.setCancelledAt(LocalDateTime.now());
         orderMapper.updateById(order);
 
-        // 恢复库存
         restoreOrderStock(order.getId());
 
         log.info("取消订单: orderNo={}", order.getOrderNo());
     }
 
-    /**
-     * 订单退款
-     */
     @Transactional(rollbackFor = Exception.class)
     public void refundOrder(Long id) {
         TicketOrder order = orderMapper.selectById(id);
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
-        if (!"PAID".equals(order.getStatus())) {
-            throw new BusinessException("只能退款已支付的订单");
-        }
 
-        // 检查是否已检票
-        Long checkInCount = orderItemMapper.selectCount(null);
-        // 简化检查：查询检票记录
-        // 此处简化处理，实际应检查 check_in_record 表
+        OrderStatus currentStatus = OrderStatus.fromValue(order.getStatus());
 
-        order.setStatus("REFUNDED");
+        boolean hasCheckInRecord = checkInRecordMapper.selectCount(
+                new LambdaQueryWrapper<CheckInRecord>()
+                        .eq(CheckInRecord::getOrderId, order.getId())
+                        .eq(CheckInRecord::getStatus, CheckInStatus.CHECKED_IN.name())
+        ) > 0;
+
+        OrderStatusMachine.validateRefund(currentStatus, hasCheckInRecord);
+
+        order.setStatus(OrderStatus.REFUNDED.name());
         order.setRefundedAt(LocalDateTime.now());
         orderMapper.updateById(order);
 
-        // 恢复库存
         restoreOrderStock(order.getId());
 
         log.info("订单退款: orderNo={}, amount={}", order.getOrderNo(), order.getActualAmount());
     }
 
-    /**
-     * 恢复订单关联票种的库存
-     */
     private void restoreOrderStock(Long orderId) {
         List<TicketOrderItem> items = orderItemMapper.selectList(
                 new LambdaQueryWrapper<TicketOrderItem>().eq(TicketOrderItem::getOrderId, orderId)
@@ -238,9 +206,6 @@ public class TicketOrderService {
         }
     }
 
-    /**
-     * 生成订单号: TK + 日期 + 6位随机数
-     */
     private String generateOrderNo() {
         String datePart = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         int random = ThreadLocalRandom.current().nextInt(100000, 999999);
