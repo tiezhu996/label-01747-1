@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.scenic.ticket.common.BusinessException;
+import com.scenic.ticket.common.OrderStatus;
 import com.scenic.ticket.dto.OrderCreateDTO;
 import com.scenic.ticket.entity.*;
 import com.scenic.ticket.mapper.*;
@@ -34,6 +35,7 @@ public class TicketOrderService {
     private final TicketTypeMapper ticketTypeMapper;
     private final ScenicSpotMapper scenicSpotMapper;
     private final OperationLogService logService;
+    private final OrderStateManager orderStateManager;
 
     /**
      * 分页查询订单
@@ -133,7 +135,7 @@ public class TicketOrderService {
         order.setScenicSpotId(dto.getScenicSpotId());
         order.setTotalAmount(totalAmount);
         order.setActualAmount(totalAmount);
-        order.setStatus("PENDING");
+        order.setStatus(OrderStatus.PENDING.getCode());
         order.setVisitorName(dto.getVisitorName());
         order.setVisitorPhone(dto.getVisitorPhone());
         order.setVisitorIdCard(dto.getVisitorIdCard());
@@ -164,12 +166,8 @@ public class TicketOrderService {
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
-        if (!"PENDING".equals(order.getStatus())) {
-            throw new BusinessException("订单状态不允许支付，当前状态: " + order.getStatus());
-        }
 
-        order.setStatus("PAID");
-        order.setPaidAt(LocalDateTime.now());
+        orderStateManager.transitionToPaid(order);
         orderMapper.updateById(order);
 
         log.info("订单支付成功: orderNo={}, amount={}", order.getOrderNo(), order.getActualAmount());
@@ -184,12 +182,8 @@ public class TicketOrderService {
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
-        if (!"PENDING".equals(order.getStatus())) {
-            throw new BusinessException("只能取消待支付的订单");
-        }
 
-        order.setStatus("CANCELLED");
-        order.setCancelledAt(LocalDateTime.now());
+        orderStateManager.transitionToCancelled(order);
         orderMapper.updateById(order);
 
         // 恢复库存
@@ -207,17 +201,8 @@ public class TicketOrderService {
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
-        if (!"PAID".equals(order.getStatus())) {
-            throw new BusinessException("只能退款已支付的订单");
-        }
 
-        // 检查是否已检票
-        Long checkInCount = orderItemMapper.selectCount(null);
-        // 简化检查：查询检票记录
-        // 此处简化处理，实际应检查 check_in_record 表
-
-        order.setStatus("REFUNDED");
-        order.setRefundedAt(LocalDateTime.now());
+        orderStateManager.transitionToRefunded(order);
         orderMapper.updateById(order);
 
         // 恢复库存
