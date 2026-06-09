@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.scenic.ticket.entity.CheckInRecord;
 import com.scenic.ticket.entity.ScenicSpot;
 import com.scenic.ticket.entity.TicketOrder;
+import com.scenic.ticket.enums.CheckInStatus;
+import com.scenic.ticket.enums.OrderStatus;
 import com.scenic.ticket.mapper.CheckInRecordMapper;
 import com.scenic.ticket.mapper.ScenicSpotMapper;
 import com.scenic.ticket.mapper.TicketOrderMapper;
@@ -39,16 +41,16 @@ public class StatisticsService {
         LocalDate monthStart = today.withDayOfMonth(1);
 
         // 今日收入
-        BigDecimal todayIncome = orderMapper.sumAmountByDateRange(today, today, "PAID");
+        BigDecimal todayIncome = orderMapper.sumAmountByDateRange(today, today, OrderStatus.PAID.name());
         if (todayIncome == null) todayIncome = BigDecimal.ZERO;
-        BigDecimal usedIncome = orderMapper.sumAmountByDateRange(today, today, "USED");
+        BigDecimal usedIncome = orderMapper.sumAmountByDateRange(today, today, OrderStatus.USED.name());
         if (usedIncome == null) usedIncome = BigDecimal.ZERO;
         overview.put("todayIncome", todayIncome.add(usedIncome));
 
         // 本月收入
-        BigDecimal monthIncome = orderMapper.sumAmountByDateRange(monthStart, today, "PAID");
+        BigDecimal monthIncome = orderMapper.sumAmountByDateRange(monthStart, today, OrderStatus.PAID.name());
         if (monthIncome == null) monthIncome = BigDecimal.ZERO;
-        BigDecimal monthUsedIncome = orderMapper.sumAmountByDateRange(monthStart, today, "USED");
+        BigDecimal monthUsedIncome = orderMapper.sumAmountByDateRange(monthStart, today, OrderStatus.USED.name());
         if (monthUsedIncome == null) monthUsedIncome = BigDecimal.ZERO;
         overview.put("monthIncome", monthIncome.add(monthUsedIncome));
 
@@ -74,7 +76,7 @@ public class StatisticsService {
 
         // 当前在园人数（从检票记录实时统计，与检票管理一致，避免 scenic_spot 表不同步）
         Long currentVisitors = checkInRecordMapper.selectCount(
-                new LambdaQueryWrapper<CheckInRecord>().eq(CheckInRecord::getStatus, "CHECKED_IN")
+                new LambdaQueryWrapper<CheckInRecord>().eq(CheckInRecord::getStatus, CheckInStatus.CHECKED_IN.name())
         );
         overview.put("currentVisitors", currentVisitors != null ? currentVisitors.intValue() : 0);
 

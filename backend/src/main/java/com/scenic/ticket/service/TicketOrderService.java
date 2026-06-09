@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.scenic.ticket.common.BusinessException;
 import com.scenic.ticket.dto.OrderCreateDTO;
 import com.scenic.ticket.entity.*;
+import com.scenic.ticket.enums.OrderStatus;
 import com.scenic.ticket.mapper.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +34,7 @@ public class TicketOrderService {
     private final TicketOrderItemMapper orderItemMapper;
     private final TicketTypeMapper ticketTypeMapper;
     private final ScenicSpotMapper scenicSpotMapper;
+    private final CheckInRecordMapper checkInRecordMapper;
     private final OperationLogService logService;
 
     /**
@@ -133,7 +135,7 @@ public class TicketOrderService {
         order.setScenicSpotId(dto.getScenicSpotId());
         order.setTotalAmount(totalAmount);
         order.setActualAmount(totalAmount);
-        order.setStatus("PENDING");
+        order.setStatus(OrderStatus.PENDING.name());
         order.setVisitorName(dto.getVisitorName());
         order.setVisitorPhone(dto.getVisitorPhone());
         order.setVisitorIdCard(dto.getVisitorIdCard());
@@ -160,15 +162,8 @@ public class TicketOrderService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void payOrder(Long id) {
-        TicketOrder order = orderMapper.selectById(id);
-        if (order == null) {
-            throw new BusinessException("订单不存在");
-        }
-        if (!"PENDING".equals(order.getStatus())) {
-            throw new BusinessException("订单状态不允许支付，当前状态: " + order.getStatus());
-        }
-
-        order.setStatus("PAID");
+        TicketOrder order = loadAndCheck(id, OrderStatus.Action.PAY);
+        order.setStatus(OrderStatus.targetOf(OrderStatus.Action.PAY).name());
         order.setPaidAt(LocalDateTime.now());
         orderMapper.updateById(order);
 
@@ -180,15 +175,8 @@ public class TicketOrderService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void cancelOrder(Long id) {
-        TicketOrder order = orderMapper.selectById(id);
-        if (order == null) {
-            throw new BusinessException("订单不存在");
-        }
-        if (!"PENDING".equals(order.getStatus())) {
-            throw new BusinessException("只能取消待支付的订单");
-        }
-
-        order.setStatus("CANCELLED");
+        TicketOrder order = loadAndCheck(id, OrderStatus.Action.CANCEL);
+        order.setStatus(OrderStatus.targetOf(OrderStatus.Action.CANCEL).name());
         order.setCancelledAt(LocalDateTime.now());
         orderMapper.updateById(order);
 
@@ -203,20 +191,18 @@ public class TicketOrderService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void refundOrder(Long id) {
-        TicketOrder order = orderMapper.selectById(id);
-        if (order == null) {
-            throw new BusinessException("订单不存在");
-        }
-        if (!"PAID".equals(order.getStatus())) {
-            throw new BusinessException("只能退款已支付的订单");
+        TicketOrder order = loadAndCheck(id, OrderStatus.Action.REFUND);
+
+        // 检查是否已检票入园（已入园则不允许退款）
+        Long checkedInCount = checkInRecordMapper.selectCount(
+                new LambdaQueryWrapper<CheckInRecord>()
+                        .eq(CheckInRecord::getOrderId, order.getId())
+        );
+        if (checkedInCount != null && checkedInCount > 0) {
+            throw new BusinessException("订单已检票入园，不允许退款");
         }
 
-        // 检查是否已检票
-        Long checkInCount = orderItemMapper.selectCount(null);
-        // 简化检查：查询检票记录
-        // 此处简化处理，实际应检查 check_in_record 表
-
-        order.setStatus("REFUNDED");
+        order.setStatus(OrderStatus.targetOf(OrderStatus.Action.REFUND).name());
         order.setRefundedAt(LocalDateTime.now());
         orderMapper.updateById(order);
 
@@ -224,6 +210,22 @@ public class TicketOrderService {
         restoreOrderStock(order.getId());
 
         log.info("订单退款: orderNo={}, amount={}", order.getOrderNo(), order.getActualAmount());
+    }
+
+    /**
+     * 加载订单并校验状态流转，统一收口避免散落判断
+     */
+    private TicketOrder loadAndCheck(Long id, OrderStatus.Action action) {
+        TicketOrder order = orderMapper.selectById(id);
+        if (order == null) {
+            throw new BusinessException("订单不存在");
+        }
+        OrderStatus current = OrderStatus.parseOrNull(order.getStatus());
+        if (current == null) {
+            throw new BusinessException("订单状态非法: " + order.getStatus());
+        }
+        current.ensureCanTransit(action);
+        return order;
     }
 
     /**
