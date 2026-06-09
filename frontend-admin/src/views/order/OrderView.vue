@@ -17,7 +17,7 @@
             @change="loadData"
           >
             <el-option
-              v-for="(label, key) in statusMap"
+              v-for="(label, key) in OrderStatusLabel"
               :key="key"
               :label="label"
               :value="key"
@@ -79,8 +79,8 @@
         <el-table-column prop="totalAmount" label="总金额" width="90" align="right" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="statusTagMap[row.status]" effect="light">
-              {{ statusMap[row.status] || row.status }}
+            <el-tag :type="OrderStatusTagType[row.status as OrderStatusType]" effect="light">
+              {{ OrderStatusLabel[row.status as OrderStatusType] || row.status }}
             </el-tag>
           </template>
         </el-table-column>
@@ -89,19 +89,19 @@
           <template #default="{ row }">
             <el-button type="primary" link @click="openDetailDialog(row)">详情</el-button>
             <el-button
-              v-if="row.status === 'PENDING'"
+              v-if="row.status === OrderStatus.PENDING"
               type="success"
               link
               @click="handlePay(row)"
             >支付</el-button>
             <el-button
-              v-if="row.status === 'PENDING'"
+              v-if="row.status === OrderStatus.PENDING"
               type="warning"
               link
               @click="handleCancel(row)"
             >取消</el-button>
             <el-button
-              v-if="row.status === 'PAID'"
+              v-if="row.status === OrderStatus.PAID"
               type="danger"
               link
               @click="handleRefund(row)"
@@ -218,8 +218,8 @@
         <el-descriptions :column="2" border>
           <el-descriptions-item label="订单号">{{ orderDetail.orderNo }}</el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="statusTagMap[orderDetail.status]">
-              {{ statusMap[orderDetail.status] }}
+            <el-tag :type="OrderStatusTagType[orderDetail.status as OrderStatusType]">
+              {{ OrderStatusLabel[orderDetail.status as OrderStatusType] }}
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="景区名称">{{ orderDetail.scenicSpotName }}</el-descriptions-item>
@@ -253,52 +253,65 @@ import {
   createOrder,
   payOrder,
   cancelOrder,
-  refundOrder
+  refundOrder,
+  OrderStatus,
+  OrderStatusLabel,
+  OrderStatusTagType,
+  type OrderStatusType,
+  type Order,
+  type OrderListQuery,
+  type OrderCreateForm
 } from '@/api/order'
 import { getActiveSpots } from '@/api/scenic'
 import { getActiveTicketTypes } from '@/api/ticket'
 
-const statusMap: Record<string, string> = {
-  PENDING: '待支付',
-  PAID: '已支付',
-  CANCELLED: '已取消',
-  REFUNDED: '已退款',
-  USED: '已使用'
+interface ScenicSpotItem {
+  id: number
+  name: string
 }
 
-const statusTagMap: Record<string, string> = {
-  PENDING: 'warning',
-  PAID: 'success',
-  CANCELLED: 'info',
-  REFUNDED: 'danger',
-  USED: 'primary'
+interface TicketTypeItem {
+  id: number
+  name: string
+  sellPrice: number
+  stock: number
 }
 
 const loading = ref(false)
 const sellLoading = ref(false)
-const tableData = ref<any[]>([])
+const tableData = ref<Order[]>([])
 const total = ref(0)
-const spotList = ref<any[]>([])
-const ticketTypesForSell = ref<any[]>([])
-const orderDetail = ref<any>(null)
+const spotList = ref<ScenicSpotItem[]>([])
+const ticketTypesForSell = ref<TicketTypeItem[]>([])
+const orderDetail = ref<Order | null>(null)
 const sellDialogVisible = ref(false)
 const detailDialogVisible = ref(false)
 const sellStep = ref(0)
 const sellFormRef = ref<FormInstance>()
 
-const query = reactive({
+const query = reactive<OrderListQuery & { dateRange: string[] }>({
   page: 1,
   size: 10,
   orderNo: '',
   visitorName: '',
   status: '',
-  scenicSpotId: undefined as number | undefined,
-  dateRange: [] as string[]
+  scenicSpotId: undefined,
+  dateRange: []
 })
 
-const sellForm = reactive({
-  scenicSpotId: undefined as number | undefined,
-  items: {} as Record<number, number>,
+interface SellForm {
+  scenicSpotId?: number
+  items: Record<number, number>
+  visitorName: string
+  visitorPhone: string
+  visitorIdCard: string
+  visitDate: string
+  remark: string
+}
+
+const sellForm = reactive<SellForm>({
+  scenicSpotId: undefined,
+  items: {},
   visitorName: '',
   visitorPhone: '',
   visitorIdCard: '',
@@ -321,19 +334,19 @@ const canNextStep = computed(() => {
   return true
 })
 
-async function loadSpots() {
+async function loadSpots(): Promise<void> {
   try {
-    const res: any = await getActiveSpots()
-    spotList.value = res.data || []
+    const res = await getActiveSpots()
+    spotList.value = (res as any).data || []
   } catch (e) {
     ElMessage.error('加载景区列表失败')
   }
 }
 
-async function loadData() {
+async function loadData(): Promise<void> {
   loading.value = true
   try {
-    const params: any = {
+    const params: OrderListQuery = {
       page: query.page,
       size: query.size,
       orderNo: query.orderNo || undefined,
@@ -345,7 +358,7 @@ async function loadData() {
       params.startDate = query.dateRange[0]
       params.endDate = query.dateRange[1]
     }
-    const res: any = await getOrders(params)
+    const res = await getOrders(params)
     tableData.value = res.data?.records || []
     total.value = res.data?.total ?? 0
   } catch (e) {
@@ -355,7 +368,7 @@ async function loadData() {
   }
 }
 
-function resetSellForm() {
+function resetSellForm(): void {
   sellStep.value = 0
   sellForm.scenicSpotId = undefined
   sellForm.items = {}
@@ -367,19 +380,19 @@ function resetSellForm() {
   ticketTypesForSell.value = []
 }
 
-function openSellDialog() {
+function openSellDialog(): void {
   resetSellForm()
   sellDialogVisible.value = true
 }
 
-async function onScenicChange() {
+async function onScenicChange(): Promise<void> {
   ticketTypesForSell.value = []
   sellForm.items = {}
   if (!sellForm.scenicSpotId) return
   try {
-    const res: any = await getActiveTicketTypes(sellForm.scenicSpotId)
-    ticketTypesForSell.value = res.data || []
-    ticketTypesForSell.value.forEach((t: any) => {
+    const res = await getActiveTicketTypes(sellForm.scenicSpotId)
+    ticketTypesForSell.value = (res as any).data || []
+    ticketTypesForSell.value.forEach((t) => {
       sellForm.items[t.id] = 0
     })
   } catch (e) {
@@ -387,7 +400,7 @@ async function onScenicChange() {
   }
 }
 
-async function handleSellSubmit() {
+async function handleSellSubmit(): Promise<void> {
   const valid = await sellFormRef.value?.validate().catch(() => false)
   if (!valid) return
   const items = Object.entries(sellForm.items)
@@ -397,9 +410,13 @@ async function handleSellSubmit() {
     ElMessage.warning('请至少选择一种票种并填写数量')
     return
   }
+  if (!sellForm.scenicSpotId) {
+    ElMessage.warning('请选择景区')
+    return
+  }
   sellLoading.value = true
   try {
-    await createOrder({
+    const payload: OrderCreateForm = {
       scenicSpotId: sellForm.scenicSpotId,
       items,
       visitorName: sellForm.visitorName,
@@ -407,7 +424,8 @@ async function handleSellSubmit() {
       visitorIdCard: sellForm.visitorIdCard || undefined,
       visitDate: sellForm.visitDate,
       remark: sellForm.remark || undefined
-    })
+    }
+    await createOrder(payload)
     ElMessage.success('订单创建成功')
     sellDialogVisible.value = false
     loadData()
@@ -418,9 +436,9 @@ async function handleSellSubmit() {
   }
 }
 
-async function openDetailDialog(row: any) {
+async function openDetailDialog(row: Order): Promise<void> {
   try {
-    const res: any = await getOrderDetail(row.id)
+    const res = await getOrderDetail(row.id)
     orderDetail.value = res.data
     detailDialogVisible.value = true
   } catch (e) {
@@ -428,7 +446,7 @@ async function openDetailDialog(row: any) {
   }
 }
 
-async function handlePay(row: any) {
+async function handlePay(row: Order): Promise<void> {
   try {
     await ElMessageBox.confirm('确定已收到该订单的支付？', '确认支付', {
       confirmButtonText: '确定',
@@ -443,7 +461,7 @@ async function handlePay(row: any) {
   }
 }
 
-async function handleCancel(row: any) {
+async function handleCancel(row: Order): Promise<void> {
   try {
     await ElMessageBox.confirm('确定要取消该订单？', '确认取消', {
       confirmButtonText: '确定',
@@ -458,7 +476,7 @@ async function handleCancel(row: any) {
   }
 }
 
-async function handleRefund(row: any) {
+async function handleRefund(row: Order): Promise<void> {
   try {
     await ElMessageBox.confirm('确定要退款？退款后无法撤销。', '确认退款', {
       confirmButtonText: '确定',

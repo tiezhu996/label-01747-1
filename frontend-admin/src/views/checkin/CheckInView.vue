@@ -68,8 +68,8 @@
             style="width: 120px"
             @change="loadData"
           >
-            <el-option label="在园" value="CHECKED_IN" />
-            <el-option label="已出园" value="CHECKED_OUT" />
+            <el-option :label="CheckInStatusLabel.CHECKED_IN" :value="CheckInStatus.CHECKED_IN" />
+            <el-option :label="CheckInStatusLabel.CHECKED_OUT" :value="CheckInStatus.CHECKED_OUT" />
           </el-select>
           <el-date-picker
             v-model="query.date"
@@ -92,8 +92,8 @@
         <el-table-column prop="checkOutTime" label="出园时间" width="170" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'CHECKED_IN' ? 'success' : 'info'" effect="light">
-              {{ row.status === 'CHECKED_IN' ? '在园' : '已出园' }}
+            <el-tag :type="row.status === CheckInStatus.CHECKED_IN ? 'success' : 'info'" effect="light">
+              {{ CheckInStatusLabel[row.status as CheckInStatusType] || row.status }}
             </el-tag>
           </template>
         </el-table-column>
@@ -101,7 +101,7 @@
         <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-if="row.status === 'CHECKED_IN'"
+              v-if="row.status === CheckInStatus.CHECKED_IN"
               type="primary"
               link
               @click="handleCheckOut(row)"
@@ -134,16 +134,27 @@ import {
   checkIn,
   checkOut,
   getCheckInRecords,
-  getTodayCheckInStats
+  getTodayCheckInStats,
+  CheckInStatus,
+  CheckInStatusLabel,
+  type CheckInStatusType,
+  type CheckInRecord,
+  type CheckInListQuery,
+  type TodayCheckInStats
 } from '@/api/checkin'
 import { getActiveSpots } from '@/api/scenic'
 
+interface ScenicSpotItem {
+  id: number
+  name: string
+}
+
 const loading = ref(false)
 const checkInLoading = ref(false)
-const tableData = ref<any[]>([])
+const tableData = ref<CheckInRecord[]>([])
 const total = ref(0)
-const spotList = ref<any[]>([])
-const stats = reactive({
+const spotList = ref<ScenicSpotItem[]>([])
+const stats = reactive<TodayCheckInStats>({
   totalCheckIn: 0,
   inPark: 0,
   checkedOut: 0
@@ -154,27 +165,27 @@ const checkInForm = reactive({
   gateNo: ''
 })
 
-const query = reactive({
+const query = reactive<CheckInListQuery>({
   page: 1,
   size: 10,
-  scenicSpotId: undefined as number | undefined,
+  scenicSpotId: undefined,
   status: '',
   date: ''
 })
 
-async function loadSpots() {
+async function loadSpots(): Promise<void> {
   try {
-    const res: any = await getActiveSpots()
-    spotList.value = res.data || []
+    const res = await getActiveSpots()
+    spotList.value = (res as any).data || []
   } catch (e) {
     ElMessage.error('加载景区列表失败')
   }
 }
 
-async function loadStats() {
+async function loadStats(): Promise<void> {
   try {
-    const res: any = await getTodayCheckInStats()
-    const d = res.data || {}
+    const res = await getTodayCheckInStats()
+    const d = res.data || ({} as TodayCheckInStats)
     stats.totalCheckIn = d.totalCheckIn ?? 0
     stats.inPark = d.inPark ?? 0
     stats.checkedOut = d.checkedOut ?? 0
@@ -183,17 +194,17 @@ async function loadStats() {
   }
 }
 
-async function loadData() {
+async function loadData(): Promise<void> {
   loading.value = true
   try {
-    const params: any = {
+    const params: CheckInListQuery = {
       page: query.page,
       size: query.size,
       scenicSpotId: query.scenicSpotId || undefined,
       status: query.status || undefined,
       date: query.date || undefined
     }
-    const res: any = await getCheckInRecords(params)
+    const res = await getCheckInRecords(params)
     tableData.value = res.data?.records || []
     total.value = res.data?.total ?? 0
   } catch (e) {
@@ -203,7 +214,7 @@ async function loadData() {
   }
 }
 
-async function handleCheckIn() {
+async function handleCheckIn(): Promise<void> {
   const orderNo = checkInForm.orderNo?.trim()
   if (!orderNo) {
     ElMessage.warning('请输入订单号')
@@ -227,7 +238,7 @@ async function handleCheckIn() {
   }
 }
 
-async function handleCheckOut(row: any) {
+async function handleCheckOut(row: CheckInRecord): Promise<void> {
   try {
     await ElMessageBox.confirm('确定该游客已出园？', '出园登记', {
       confirmButtonText: '确定',

@@ -9,6 +9,8 @@ import com.scenic.ticket.dto.CheckInDTO;
 import com.scenic.ticket.entity.CheckInRecord;
 import com.scenic.ticket.entity.ScenicSpot;
 import com.scenic.ticket.entity.TicketOrder;
+import com.scenic.ticket.enums.CheckInStatus;
+import com.scenic.ticket.enums.OrderStatus;
 import com.scenic.ticket.mapper.CheckInRecordMapper;
 import com.scenic.ticket.mapper.ScenicSpotMapper;
 import com.scenic.ticket.mapper.TicketOrderMapper;
@@ -46,10 +48,12 @@ public class CheckInService {
             throw new BusinessException("订单不存在: " + dto.getOrderNo());
         }
 
-        // 验证订单状态
-        if (!"PAID".equals(order.getStatus())) {
-            throw new BusinessException("订单未支付或已使用，当前状态: " + order.getStatus());
+        // 验证订单状态（统一走状态机）
+        OrderStatus current = OrderStatus.parseOrNull(order.getStatus());
+        if (current == null) {
+            throw new BusinessException("订单状态非法: " + order.getStatus());
         }
+        current.ensureCanTransit(OrderStatus.Action.CHECK_IN);
 
         // 验证游览日期
         if (!order.getVisitDate().equals(LocalDate.now())) {
@@ -60,7 +64,7 @@ public class CheckInService {
         Long existCount = checkInRecordMapper.selectCount(
                 new LambdaQueryWrapper<CheckInRecord>()
                         .eq(CheckInRecord::getOrderNo, dto.getOrderNo())
-                        .eq(CheckInRecord::getStatus, "CHECKED_IN")
+                        .eq(CheckInRecord::getStatus, CheckInStatus.CHECKED_IN.name())
         );
         if (existCount > 0) {
             throw new BusinessException("该订单已检票入园");
@@ -79,14 +83,14 @@ public class CheckInService {
         record.setScenicSpotId(order.getScenicSpotId());
         record.setVisitorName(order.getVisitorName());
         record.setCheckInTime(LocalDateTime.now());
-        record.setStatus("CHECKED_IN");
+        record.setStatus(CheckInStatus.CHECKED_IN.name());
         record.setOperatorId(operatorId);
         record.setGateNo(dto.getGateNo());
 
         checkInRecordMapper.insert(record);
 
-        // 更新订单状态为已使用
-        order.setStatus("USED");
+        // 更新订单状态为已使用（统一走状态机目标状态）
+        order.setStatus(OrderStatus.targetOf(OrderStatus.Action.CHECK_IN).name());
         orderMapper.updateById(order);
 
         // 更新景区在园人数
@@ -108,11 +112,11 @@ public class CheckInService {
         if (record == null) {
             throw new BusinessException("检票记录不存在");
         }
-        if (!"CHECKED_IN".equals(record.getStatus())) {
+        if (!CheckInStatus.CHECKED_IN.name().equals(record.getStatus())) {
             throw new BusinessException("该游客已出园");
         }
 
-        record.setStatus("CHECKED_OUT");
+        record.setStatus(CheckInStatus.CHECKED_OUT.name());
         record.setCheckOutTime(LocalDateTime.now());
         checkInRecordMapper.updateById(record);
 
